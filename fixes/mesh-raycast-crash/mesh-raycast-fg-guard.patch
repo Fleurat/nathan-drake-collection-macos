@@ -1,0 +1,60 @@
+--- a/probe_uncharted.py
++++ b/probe_uncharted.py
+@@ -489,6 +489,48 @@
+         (12, bytes.fromhex("488b4c24f04c8d0431"), bytes.fromhex("4989f04d29d849ffc0")),
+     ]),
+ ])
++
++
++def mesh_raycast_fg_guard_patch(executable):
++    """Guard MeshRayCaster::HandleResults foreground lookup against out-of-range iMeshInstance / iSubMesh."""
++    specs = {
++        "eboot.bin": (
++            0x1db,
++            0x5b,
++            0x5f,
++            "488b05fde0b6004885c0744141b8510500004531c9488d3d880e2d004889742410488d359d0e2d004889542418488d15d10e2d004889cb488d0d4ac82d00ffd0488b742410488b5424184889d9cd41488b7c2448",
++        ),
++        "big2-ps4_Shipping.elf": (
++            0x1db,
++            0x5b,
++            0x5f,
++            "488b058d6192004885c0744141b8510500004531c9488d3d2c8427004889742410488d35418427004889542418488d15758427004889cb488d0d52c51a00ffd0488b742410488b5424184889d9cd41488b7c2448",
++        ),
++        "big3-ps4_Shipping.elf": (
++            0x1e5,
++            0x5f,
++            0x63,
++            "488b0583bbd4004885c0744541b8510500004531c9488d3d61195f004889742410488d3576195f004889542418488d15aa195f0048894c2420488d0de2555000ffd0488b742410488b542418488b4c2420cd41488bbc2488000000",
++        ),
++    }
++    miss_off, cmp_off, cave_off, cave_hex = specs[executable]
++    original_cave = bytes.fromhex(cave_hex)
++    cave_len = len(original_cave)
++    stub = b"\xe9" + struct.pack("<i", miss_off - (cave_off + 5))
++    stub += bytes.fromhex("4885c974f6")
++    stub += bytes.fromhex("8b9008040000")
++    stub += bytes.fromhex("438b842cd8550000")
++    stub += bytes.fromhex("39d073e4")
++    stub += b"\xe9" + struct.pack("<i", 0x0f - (cave_off + 33))
++    stub = stub.ljust(cave_len, b"\xcc")
++    jump_to_cave = b"\xe9" + struct.pack("<i", (cave_off + 5) - (7 + 5)) + b"\x90\x90\x90"
++    return ("mesh raycaster: guard foreground mesh and submesh indices", [
++        ("488b8800040000 438b842cd8550000 4869d0", [
++            (7, bytes.fromhex("438b842cd8550000"), jump_to_cave),
++            (cmp_off, bytes.fromhex("39f07f") + bytes([cave_len]), bytes.fromhex("39c672") + bytes([cave_len])),
++            (cave_off, original_cave, stub),
++        ]),
++    ])
+ 
+ # Everything unlocked (launcher -> Advanced -> Unlock all chapters, UNCHARTED_UNLOCK=1): the three
+ # games keep Bluepoint's tweak flags "Unlock Chapter Select by default" and "Unlock Brutal
+@@ -1575,6 +1617,8 @@
+         patches.extend(CUE_PRETOUCH_PATCHES.get(executable, []))
+     if os.environ.get("UNCHARTED_RUN_GROUP_FIX", "1") != "0":
+         patches.append(RUN_GROUP_PATCH)
++    if executable in ("eboot.bin", "big2-ps4_Shipping.elf", "big3-ps4_Shipping.elf") and os.environ.get("UNCHARTED_RAYCAST_FG_GUARD", "1") != "0":
++        patches.append(mesh_raycast_fg_guard_patch(executable))
+     for cheat in cheat_names(executable):
+         patches.extend(CHEAT_PATCHES.get(executable, {}).get(cheat, []))
+     # Ultrawide render sizes (the launcher's aspect ratio): the wider view (HOR_PLUS_PATCHES).
